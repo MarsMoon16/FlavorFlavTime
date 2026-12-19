@@ -33,6 +33,13 @@
         left: 115%;
         font-size: 75px; /* Adjust the font size as needed */
     }
+
+    /* Generated image */
+    #clock-preview {
+        display: none;
+        max-width: 100%;
+        height: auto;
+    }
 </style>
 </head>
 
@@ -44,8 +51,8 @@
         <label for="minutes">Minutes:</label>
         <input type="number" id="minutes" name="minutes" min="0" max="59" required>
 
-        <button type="submit">Set Time</button>
-        <button type="button" id="copy-image">Copy image</button>
+        <button type="submit" id="set-time">Set Time</button>
+        <button type="button" id="copy-image" disabled>Copy to clipboard</button>
     </form>
 
     <div id="clock">
@@ -54,83 +61,71 @@
         <div id="minute-hand">&uarr;</div> <!-- Unicode up arrow -->
     </div>
 
+    <!-- Generated image replaces the original clock -->
+    <img id="clock-preview" alt="Generated clock">
+
     <script>
-        document.getElementById('timeForm').addEventListener('submit', function(e) {
-            e.preventDefault();
+        // Store the generated image for reuse
+        let generatedBlob = null;
+        let previewUrl = null;
 
-            const hours = parseInt(document.getElementById('hours').value);
-            const minutes = parseInt(document.getElementById('minutes').value);
+        // Generate the clock image
+        async function renderClock() {
 
-            const hourHand = document.getElementById('hour-hand');
-            const minuteHand = document.getElementById('minute-hand');
-
-            const clockOffset = 5;
-
-            const hourAngle = (hours % 12) * 30 + (minutes / 60) * 30 + clockOffset; // 30 degrees per hour
-            const minuteAngle = minutes * 6 + clockOffset; // 6 degrees per minute
-
-            hourHand.style.transform = `rotate(${hourAngle}deg)`; // Apply rotation only
-            minuteHand.style.transform = `rotate(${minuteAngle}deg)`; // Apply rotation only
-        });
-
-        // Copy clock screenshot to clipboard
-        document.getElementById('copy-image').addEventListener('click', async function() {
-
-            const button = document.getElementById('copy-image');
             const clock = document.getElementById('clock');
+            const preview = document.getElementById('clock-preview');
+            const copyButton = document.getElementById('copy-image');
 
-            let captureArea = null;
-            let imageUrl = null;
+            // Show the original clock temporarily for rendering
+            clock.style.display = 'block';
+            preview.style.display = 'none';
+            copyButton.disabled = true;
+
+            // Get the actual position and dimensions of all clock elements
+            const clockRect = clock.getBoundingClientRect();
+
+            const elements = [
+                clock.querySelector('img'),
+                document.getElementById('hour-hand'),
+                document.getElementById('minute-hand')
+            ];
+
+            const rects = elements.map(element =>
+                element.getBoundingClientRect()
+            );
+
+            // Calculate the complete bounding box
+            const minX = Math.min(...rects.map(rect => rect.left)) - clockRect.left;
+            const minY = Math.min(...rects.map(rect => rect.top)) - clockRect.top;
+
+            const maxX = Math.max(...rects.map(rect => rect.right)) - clockRect.left;
+            const maxY = Math.max(...rects.map(rect => rect.bottom)) - clockRect.top;
+
+            const captureWidth = Math.ceil(maxX - minX);
+            const captureHeight = Math.ceil(maxY - minY);
+
+            // Create a temporary capture container
+            const captureArea = document.createElement('div');
+
+            captureArea.style.position = 'fixed';
+            captureArea.style.left = '-10000px';
+            captureArea.style.top = '0px';
+            captureArea.style.width = `${captureWidth}px`;
+            captureArea.style.height = `${captureHeight}px`;
+            captureArea.style.overflow = 'hidden';
+
+            // Clone the clock, preserving its original styling and rotations
+            const clockClone = clock.cloneNode(true);
+
+            clockClone.style.position = 'absolute';
+            clockClone.style.left = `${-minX}px`;
+            clockClone.style.top = `${-minY}px`;
+            clockClone.style.margin = '0';
+
+            captureArea.appendChild(clockClone);
+            document.body.appendChild(captureArea);
 
             try {
-                button.disabled = true;
-                button.textContent = 'Generating...';
-
-                // Get the actual position and dimensions of all clock elements
-                const clockRect = clock.getBoundingClientRect();
-
-                const elements = [
-                    clock.querySelector('img'),
-                    document.getElementById('hour-hand'),
-                    document.getElementById('minute-hand')
-                ];
-
-                const rects = elements.map(element =>
-                    element.getBoundingClientRect()
-                );
-
-                // Calculate the complete bounding box
-                const minX = Math.min(...rects.map(rect => rect.left)) - clockRect.left;
-                const minY = Math.min(...rects.map(rect => rect.top)) - clockRect.top;
-
-                const maxX = Math.max(...rects.map(rect => rect.right)) - clockRect.left;
-                const maxY = Math.max(...rects.map(rect => rect.bottom)) - clockRect.top;
-
-                const captureWidth = Math.ceil(maxX - minX);
-                const captureHeight = Math.ceil(maxY - minY);
-
-                // Create a temporary capture container
-                captureArea = document.createElement('div');
-
-                captureArea.style.position = 'absolute';
-                captureArea.style.left = '0px';
-                captureArea.style.top = '0px';
-                captureArea.style.width = `${captureWidth}px`;
-                captureArea.style.height = `${captureHeight}px`;
-                captureArea.style.overflow = 'hidden';
-                captureArea.style.zIndex = '999999';
-
-                // Clone the clock, preserving its original styling and rotations
-                const clockClone = clock.cloneNode(true);
-
-                clockClone.style.position = 'absolute';
-                clockClone.style.left = `${-minX}px`;
-                clockClone.style.top = `${-minY}px`;
-                clockClone.style.margin = '0';
-
-                captureArea.appendChild(clockClone);
-                document.body.appendChild(captureArea);
-
                 // Wait for the cloned image to load
                 const clonedImage = clockClone.querySelector('img');
 
@@ -158,61 +153,126 @@
                     throw new Error('Image generation failed');
                 }
 
-                // Copy PNG to clipboard or download as fallback
-                try {
-                    if (
-                        navigator.clipboard &&
-                        typeof ClipboardItem !== 'undefined' &&
-                        typeof navigator.clipboard.write === 'function'
-                    ) {
-                        await navigator.clipboard.write([
-                            new ClipboardItem({
-                                'image/png': blob
-                            })
-                        ]);
+                // Store the generated image
+                generatedBlob = blob;
 
-                        button.textContent = 'Copied!';
-
-                    } else {
-                        throw new Error('Image clipboard API unavailable');
-                    }
-
-                } catch (clipboardError) {
-                    console.warn('Clipboard unavailable, downloading image:', clipboardError);
-
-                    // Fallback: download the generated image
-                    imageUrl = URL.createObjectURL(blob);
-
-                    const link = document.createElement('a');
-                    link.href = imageUrl;
-                    link.download = 'FlavorFlavTime.png';
-                    document.body.appendChild(link);
-                    link.click();
-                    link.remove();
-
-                    button.textContent = 'Image downloaded!';
+                // Display the generated image
+                if (previewUrl) {
+                    URL.revokeObjectURL(previewUrl);
                 }
 
-            } catch (error) {
-                console.error('Screenshot error:', error);
-                button.textContent = 'Copy failed';
+                previewUrl = URL.createObjectURL(blob);
+                preview.src = previewUrl;
+
+                // Hide the original HTML clock
+                clock.style.display = 'none';
+
+                // Show the generated image
+                preview.style.display = 'block';
+
+                // Enable clipboard button
+                copyButton.disabled = false;
 
             } finally {
                 // Remove the temporary capture container
-                if (captureArea) {
-                    captureArea.remove();
-                }
-
-                // Release the temporary image URL
-                if (imageUrl) {
-                    setTimeout(() => URL.revokeObjectURL(imageUrl), 1000);
-                }
-
-                setTimeout(() => {
-                    button.textContent = 'Copy image';
-                    button.disabled = false;
-                }, 2000);
+                captureArea.remove();
             }
+        }
+
+        // Set time and generate the clock image
+        document.getElementById('timeForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+
+            const hours = parseInt(document.getElementById('hours').value);
+            const minutes = parseInt(document.getElementById('minutes').value);
+
+            const hourHand = document.getElementById('hour-hand');
+            const minuteHand = document.getElementById('minute-hand');
+
+            const clockOffset = 5;
+
+            const hourAngle = (hours % 12) * 30 + (minutes / 60) * 30 + clockOffset; // 30 degrees per hour
+            const minuteAngle = minutes * 6 + clockOffset; // 6 degrees per minute
+
+            hourHand.style.transform = `rotate(${hourAngle}deg)`; // Apply rotation only
+            minuteHand.style.transform = `rotate(${minuteAngle}deg)`; // Apply rotation only
+
+            const button = document.getElementById('set-time');
+
+            try {
+                button.disabled = true;
+                button.textContent = 'Rendering...';
+
+                // Generate the new image
+                await renderClock();
+
+            } catch (error) {
+                console.error('Image generation error:', error);
+                document.getElementById('copy-image').disabled = true;
+                button.textContent = 'Render failed';
+
+            } finally {
+                button.disabled = false;
+
+                if (button.textContent !== 'Render failed') {
+                    button.textContent = 'Set Time';
+                }
+            }
+        });
+
+        // Copy the already generated image to clipboard
+        document.getElementById('copy-image').addEventListener('click', async function() {
+
+            const button = this;
+
+            if (!generatedBlob) {
+                return;
+            }
+
+            try {
+                button.disabled = true;
+
+                // Copy PNG to clipboard
+                if (
+                    navigator.clipboard &&
+                    typeof ClipboardItem !== 'undefined' &&
+                    typeof navigator.clipboard.write === 'function'
+                ) {
+                    await navigator.clipboard.write([
+                        new ClipboardItem({
+                            'image/png': generatedBlob
+                        })
+                    ]);
+
+                    button.textContent = 'Copied!';
+
+                } else {
+                    throw new Error('Clipboard image API unavailable');
+                }
+
+            } catch (clipboardError) {
+                console.warn('Clipboard unavailable, downloading image:', clipboardError);
+
+                // Fallback: download the already generated image
+                const downloadUrl = URL.createObjectURL(generatedBlob);
+
+                const link = document.createElement('a');
+                link.href = downloadUrl;
+                link.download = 'FlavorFlavTime.png';
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+
+                // Release the temporary download URL
+                setTimeout(() => URL.revokeObjectURL(downloadUrl), 5000);
+
+                button.textContent = 'Image downloaded!';
+            }
+
+            setTimeout(() => {
+                button.textContent = 'Copy to clipboard';
+                button.disabled = false;
+            }, 2000);
         });
     </script>
 </body>
