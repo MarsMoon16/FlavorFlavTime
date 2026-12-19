@@ -1,42 +1,53 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Dynamic Clock Hands</title>
+
+<!-- html2canvas library -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+
 <style>
     #clock {
         position: relative;
         width: 200px; /* Adjust the width as needed */
         height: 200px; /* Adjust the height as needed */
     }
+
     #hour-hand, #minute-hand {
         position: absolute;
         line-height: 1;
         transform-origin: 50% 100%;
     }
+
     #hour-hand {
-		
         top: 170%;
         left: 118%;
         font-size: 65px; /* Adjust the font size as needed */
     }
+
     #minute-hand {
-	
         top: 164%;
         left: 115%;
         font-size: 75px; /* Adjust the font size as needed */
     }
 </style>
 </head>
+
 <body>
     <form id="timeForm">
         <label for="hours">Hours:</label>
         <input type="number" id="hours" name="hours" min="0" max="23" required>
+
         <label for="minutes">Minutes:</label>
         <input type="number" id="minutes" name="minutes" min="0" max="59" required>
+
         <button type="submit">Set Time</button>
+        <button type="button" id="copy-image">Copy image</button>
     </form>
+
     <div id="clock">
         <img src="flav.jpg" alt="Clock">
         <div id="hour-hand">&uarr;</div> <!-- Unicode up arrow -->
@@ -46,16 +57,132 @@
     <script>
         document.getElementById('timeForm').addEventListener('submit', function(e) {
             e.preventDefault();
+
             const hours = parseInt(document.getElementById('hours').value);
             const minutes = parseInt(document.getElementById('minutes').value);
+
             const hourHand = document.getElementById('hour-hand');
             const minuteHand = document.getElementById('minute-hand');
-			const clockOffset = 5;
+
+            const clockOffset = 5;
+
             const hourAngle = (hours % 12) * 30 + (minutes / 60) * 30 + clockOffset; // 30 degrees per hour
             const minuteAngle = minutes * 6 + clockOffset; // 6 degrees per minute
 
             hourHand.style.transform = `rotate(${hourAngle}deg)`; // Apply rotation only
             minuteHand.style.transform = `rotate(${minuteAngle}deg)`; // Apply rotation only
+        });
+
+        // Copy clock screenshot to clipboard
+        document.getElementById('copy-image').addEventListener('click', async function() {
+
+            const button = document.getElementById('copy-image');
+            const clock = document.getElementById('clock');
+
+            try {
+                button.disabled = true;
+                button.textContent = 'Generating...';
+
+                // Get the actual position and dimensions of all clock elements
+                const clockRect = clock.getBoundingClientRect();
+
+                const elements = [
+                    clock.querySelector('img'),
+                    document.getElementById('hour-hand'),
+                    document.getElementById('minute-hand')
+                ];
+
+                const rects = elements.map(element =>
+                    element.getBoundingClientRect()
+                );
+
+                // Calculate the complete bounding box
+                const minX = Math.min(...rects.map(rect => rect.left)) - clockRect.left;
+                const minY = Math.min(...rects.map(rect => rect.top)) - clockRect.top;
+
+                const maxX = Math.max(...rects.map(rect => rect.right)) - clockRect.left;
+                const maxY = Math.max(...rects.map(rect => rect.bottom)) - clockRect.top;
+
+                const captureWidth = Math.ceil(maxX - minX);
+                const captureHeight = Math.ceil(maxY - minY);
+
+                // Create a temporary capture container
+                const captureArea = document.createElement('div');
+
+                captureArea.style.position = 'absolute';
+                captureArea.style.left = '0px';
+                captureArea.style.top = '0px';
+                captureArea.style.width = `${captureWidth}px`;
+                captureArea.style.height = `${captureHeight}px`;
+                captureArea.style.overflow = 'hidden';
+                captureArea.style.zIndex = '999999';
+
+                // Clone the clock, preserving its original styling and rotations
+                const clockClone = clock.cloneNode(true);
+
+                clockClone.style.position = 'absolute';
+                clockClone.style.left = `${-minX}px`;
+                clockClone.style.top = `${-minY}px`;
+                clockClone.style.margin = '0';
+
+                captureArea.appendChild(clockClone);
+                document.body.appendChild(captureArea);
+
+                // Wait for the cloned image to load
+                const clonedImage = clockClone.querySelector('img');
+
+                if (!clonedImage.complete) {
+                    await new Promise((resolve, reject) => {
+                        clonedImage.onload = resolve;
+                        clonedImage.onerror = reject;
+                    });
+                }
+
+                // Capture the complete clock
+                const canvas = await html2canvas(captureArea, {
+                    backgroundColor: null,
+                    scale: 2,
+                    width: captureWidth,
+                    height: captureHeight
+                });
+
+                // Remove the temporary capture container
+                captureArea.remove();
+
+                // Convert canvas to PNG
+                const blob = await new Promise(resolve =>
+                    canvas.toBlob(resolve, 'image/png')
+                );
+
+                if (!blob) {
+                    throw new Error('Image generation failed');
+                }
+
+                // Copy PNG to clipboard
+                await navigator.clipboard.write([
+                    new ClipboardItem({
+                        'image/png': blob
+                    })
+                ]);
+
+                button.textContent = 'Copied!';
+
+            } catch (error) {
+                console.error('Screenshot error:', error);
+                button.textContent = 'Copy failed';
+
+            } finally {
+                const captureArea = document.querySelector('body > div[style*="999999"]');
+
+                if (captureArea) {
+                    captureArea.remove();
+                }
+
+                setTimeout(() => {
+                    button.textContent = 'Copy image';
+                    button.disabled = false;
+                }, 2000);
+            }
         });
     </script>
 </body>
