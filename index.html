@@ -79,6 +79,9 @@
             const button = document.getElementById('copy-image');
             const clock = document.getElementById('clock');
 
+            let captureArea = null;
+            let imageUrl = null;
+
             try {
                 button.disabled = true;
                 button.textContent = 'Generating...';
@@ -107,7 +110,7 @@
                 const captureHeight = Math.ceil(maxY - minY);
 
                 // Create a temporary capture container
-                const captureArea = document.createElement('div');
+                captureArea = document.createElement('div');
 
                 captureArea.style.position = 'absolute';
                 captureArea.style.left = '0px';
@@ -146,9 +149,6 @@
                     height: captureHeight
                 });
 
-                // Remove the temporary capture container
-                captureArea.remove();
-
                 // Convert canvas to PNG
                 const blob = await new Promise(resolve =>
                     canvas.toBlob(resolve, 'image/png')
@@ -158,24 +158,54 @@
                     throw new Error('Image generation failed');
                 }
 
-                // Copy PNG to clipboard
-                await navigator.clipboard.write([
-                    new ClipboardItem({
-                        'image/png': blob
-                    })
-                ]);
+                // Copy PNG to clipboard or download as fallback
+                try {
+                    if (
+                        navigator.clipboard &&
+                        typeof ClipboardItem !== 'undefined' &&
+                        typeof navigator.clipboard.write === 'function'
+                    ) {
+                        await navigator.clipboard.write([
+                            new ClipboardItem({
+                                'image/png': blob
+                            })
+                        ]);
 
-                button.textContent = 'Copied!';
+                        button.textContent = 'Copied!';
+
+                    } else {
+                        throw new Error('Image clipboard API unavailable');
+                    }
+
+                } catch (clipboardError) {
+                    console.warn('Clipboard unavailable, downloading image:', clipboardError);
+
+                    // Fallback: download the generated image
+                    imageUrl = URL.createObjectURL(blob);
+
+                    const link = document.createElement('a');
+                    link.href = imageUrl;
+                    link.download = 'FlavorFlavTime.png';
+                    document.body.appendChild(link);
+                    link.click();
+                    link.remove();
+
+                    button.textContent = 'Image downloaded!';
+                }
 
             } catch (error) {
                 console.error('Screenshot error:', error);
                 button.textContent = 'Copy failed';
 
             } finally {
-                const captureArea = document.querySelector('body > div[style*="999999"]');
-
+                // Remove the temporary capture container
                 if (captureArea) {
                     captureArea.remove();
+                }
+
+                // Release the temporary image URL
+                if (imageUrl) {
+                    setTimeout(() => URL.revokeObjectURL(imageUrl), 1000);
                 }
 
                 setTimeout(() => {
